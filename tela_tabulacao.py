@@ -81,7 +81,7 @@ _INVALIDOS_COD = {
 }
 
 
-# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# ═════════════════════════════════════════════════════════════════════════════
 class TelaTabulacao(tk.Frame):
     """
     Abre o pipeline completo como janela filha do app.py.
@@ -674,7 +674,7 @@ class TelaTabulacao(tk.Frame):
                              .dropna()
                              .astype(str)
                              .pipe(lambda s: s[~s.str.strip().str.lower().isin(_INVALIDOS)])
-                             .pipe(lambda s: s[~s.str.strip().str.upper().str.startswith("NÃƒO SE APLICA")])
+                             .pipe(lambda s: s[~s.str.strip().str.upper().str.startswith("NÃO SE APLICA")])
                              .pipe(lambda s: s[s.str.strip().str.len() > 1]))
                     respostas = serie.tolist()
                 except Exception as e_read:
@@ -684,7 +684,7 @@ class TelaTabulacao(tk.Frame):
 
                 if not respostas:
                     self.after(0, lambda c=col:
-                        self._lg(f"  AVISO: '{c[:40]}' â€” sem respostas válidas para codificar", "inf"))
+                        self._lg(f"  AVISO: '{c[:40]}' — sem respostas válidas para codificar", "inf"))
                     continue
 
                 n_resp = len(respostas)
@@ -768,7 +768,7 @@ class TelaTabulacao(tk.Frame):
             self._apos_revisao()
 
     # /////////////////////////////////////////////////
-    # ETAPA 4 | ApÃ³s revisão â†’ detectar perguntas
+    # ETAPA 4 | Após revisão → detectar perguntas
     # /////////////////////////////////////////////////
     def _apos_revisao(self):
         self._go(4)
@@ -941,15 +941,15 @@ class TelaTabulacao(tk.Frame):
             self._prog3.stop()
             self._lbl_g.config(text="")
             self._set_btns_gerar("normal")
-            messagebox.showinfo("Concluído âœ“",
+            messagebox.showinfo("Concluído ✓",
                                 f"Arquivos salvos em:\n{saida_dir}")
 
         threading.Thread(target=_run, daemon=True).start()
 
 
-# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# ═════════════════════════════════════════════════════════════════════════════
 # DETECÇÃO DE COLUNAS ABERTAS — heurística rápida (pré-filtro)
-# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# ═════════════════════════════════════════════════════════════════════════════
 def _detectar_colunas_abertas(df: pd.DataFrame) -> list[dict]:
     """
     Passo 1: heurística rápida para pré-filtrar colunas com texto livre.
@@ -964,7 +964,7 @@ def _detectar_colunas_abertas(df: pd.DataFrame) -> list[dict]:
             dado = dado.iloc[:, 0]
         serie = (dado.dropna().astype(str)
                  .pipe(lambda s: s[~s.str.strip().str.lower().isin(_INVALIDOS_COD)])
-                 .pipe(lambda s: s[~s.str.strip().str.upper().str.startswith("NÃƒO SE APLICA")])
+                 .pipe(lambda s: s[~s.str.strip().str.upper().str.startswith("NÃO SE APLICA")])
                  .pipe(lambda s: s[s.str.strip().str.len() > 1]))
         n = len(serie)
         if n < 3:
@@ -1051,9 +1051,9 @@ Regras:
     return colunas
 
 
-# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# ═════════════════════════════════════════════════════════════════════════════
 # POPUP: selecionar coluna para adicionar manualmente
-# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# ═════════════════════════════════════════════════════════════════════════════
 class _SeletorColuna(tk.Toplevel):
     def __init__(self, parent, disponiveis: list, df, cols_cod: list, callback=None):
         super().__init__(parent)
@@ -1135,9 +1135,9 @@ class _SeletorColuna(tk.Toplevel):
         self.destroy()
 
 
-# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# ═════════════════════════════════════════════════════════════════════════════
 # POPUP: editar pergunta
-# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# ═════════════════════════════════════════════════════════════════════════════
 class _EditorPergunta(tk.Toplevel):
     TIPOS = list(TIPOS_LABEL.keys())
 
@@ -1208,9 +1208,9 @@ class _EditorPergunta(tk.Toplevel):
         self.destroy()
 
 
-# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# ═════════════════════════════════════════════════════════════════════════════
 # PONTO DE ENTRADA STANDALONE
-# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# ═════════════════════════════════════════════════════════════════════════════
 if __name__ == "__main__":
     root = tk.Tk()
     root.withdraw()
