@@ -46,6 +46,43 @@ PAD_MEDIA = re.compile(
 )
 PAD_OUTRO_VAL = re.compile(r"Outr[oa].*[:?.]", re.IGNORECASE)
 
+# Sufixos operacionais de campo que nunca aparecem no entregável (padrão IFec)
+PAD_SUFIXO_TITULO = re.compile(
+    r"\s*\((?:"
+    r"RESPOSTA\s+[ÚU]NICA[^)]*"
+    r"|RESPOSTA\s+M[ÚU]LTIPLA[^)]*"
+    r"|RESPOSTA\s+ABERTA[^)]*"
+    r"|ESPONT[ÂA]NEA[^)]*"
+    r"|ESTIMULADA[^)]*"
+    r"|MOSTRAR\s+O\s+TABLET[^)]*"
+    r"|AT[ÉE]\s+\w+\s+RESPOSTAS[^)]*"
+    r")\)",
+    re.IGNORECASE,
+)
+PAD_SUFIXO_OPCAO = re.compile(
+    r"\s*\((?:AGRADE[ÇC]A\s+E\s+)?ENCERRE(?:\s+A\s+PESQUISA)?\)", re.IGNORECASE
+)
+# Opção composta com follow-up: "Não. Por quê?" → "Não"
+PAD_FOLLOWUP_OPCAO = re.compile(r"[.,;]?\s*Por\s+qu[êe]\??\s*$", re.IGNORECASE)
+
+
+def limpar_rotulo_pergunta(nome: str) -> str:
+    """Remove sufixos operacionais do título da pergunta."""
+    limpo = PAD_SUFIXO_TITULO.sub("", str(nome))
+    limpo = PAD_SUFIXO_OPCAO.sub("", limpo)
+    return re.sub(r"\s{2,}", " ", limpo).strip()
+
+
+def limpar_rotulo_opcao(valor: str) -> str:
+    """
+    Remove sufixos de encerramento e follow-ups das opções de resposta:
+      "Pública (...) (AGRADEÇA E ENCERRE A PESQUISA)" → "Pública (...)"
+      "Não. Por quê?" → "Não"
+    """
+    limpo = PAD_SUFIXO_OPCAO.sub("", str(valor))
+    limpo = PAD_FOLLOWUP_OPCAO.sub("", limpo)
+    return re.sub(r"\s{2,}", " ", limpo).strip()
+
 _NOTAS_PADRAO = {
     "RU":     "Pergunta com resposta única.",
     "RM":     "Pergunta com resposta múltipla.",
@@ -246,8 +283,8 @@ def detectar_perguntas(
                 continue
             cols_cod = [c + "_cod" for c in cols_outros if c + "_cod" in df.columns]
             perguntas.append({
-                "num":         f"P{num:02d}",
-                "pergunta":    nome,
+                "num":         f"P{num}",
+                "pergunta":    limpar_rotulo_pergunta(nome),
                 "tipo":        "ABERTA",
                 "colunas":     cols_outros,
                 "cols_outros": cols_outros,
@@ -298,8 +335,8 @@ def detectar_perguntas(
                 nota = (nota + "\n" + nota_nsa) if nota else nota_nsa
 
         perguntas.append({
-            "num":         f"P{num:02d}",
-            "pergunta":    nome,
+            "num":         f"P{num}",
+            "pergunta":    limpar_rotulo_pergunta(nome),
             "tipo":        tipo,
             "colunas":     cols_princ,
             "cols_outros": cols_outros,

@@ -100,6 +100,23 @@ class TestMontarBaseFinal:
         final = montar_base_final(df, {"Z": pd.Series(["c"], index=[0])})
         assert list(final.columns) == ["X"]
 
+    def test_convencao_original(self):
+        # Padrão manual IFec: categorias na coluna original,
+        # verbatim preservado em Original_<coluna>
+        df = pd.DataFrame({"X": ["texto livre"], "Y": [2]})
+        coded = {"X": pd.Series(["Categoria A"], index=[0])}
+        final = montar_base_final(df, coded, convencao="original")
+        assert list(final.columns) == ["X", "Original_X", "Y"]
+        assert final["X"].iloc[0] == "Categoria A"
+        assert final["Original_X"].iloc[0] == "texto livre"
+
+    def test_convencao_original_coluna_ausente(self):
+        df = pd.DataFrame({"X": [1]})
+        final = montar_base_final(
+            df, {"Z": pd.Series(["c"], index=[0])}, convencao="original"
+        )
+        assert list(final.columns) == ["X"]
+
 
 class TestSugestoes:
     def test_sugerir_remover(self):

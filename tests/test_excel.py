@@ -31,8 +31,8 @@ class TestExportarExcel:
         valores = [
             str(c.value) for row in wb["Tab"].iter_rows() for c in row if c.value
         ]
-        assert any(v.startswith("P01.") for v in valores)
-        assert any(v.startswith("P05.") for v in valores)
+        assert any(v.startswith("P1.") for v in valores)
+        assert any(v.startswith("P5.") for v in valores)
         assert any("Promotores" in v for v in valores)  # bloco NPS
 
     def test_aba_base_tem_dados(self, excel_gerado):
@@ -79,8 +79,53 @@ class TestExportarExcel:
         valores = [
             str(c.value) for row in wb["Tab"].iter_rows() for c in row if c.value
         ]
-        assert not any(v.startswith("P01.") for v in valores)
-        assert any(v.startswith("P02.") for v in valores)
+        assert not any(v.startswith("P1.") for v in valores)
+        assert any(v.startswith("P2.") for v in valores)
+
+
+class TestCabecalhoRodape:
+    def test_periodo_no_cabecalho(self, tmp_path, base_sm, perguntas_sm):
+        df, _, _ = base_sm
+        saida = tmp_path / "tab_p.xlsx"
+        exportar_excel(df, perguntas_sm, str(saida), titulo="Pesquisa Teste",
+                       periodo="01/03/2026 a 15/03/2026")
+        ws = load_workbook(str(saida))["Tab"]
+        assert ws.cell(row=2, column=1).value == (
+            f"Período do campo: 01/03/2026 a 15/03/2026 - "
+            f"Total de respostas obtidas: {len(df)}"
+        )
+
+    def test_rodape_padrao_nao_abertas(self, excel_gerado):
+        wb, _ = excel_gerado
+        valores = [
+            str(c.value) for row in wb["Tab"].iter_rows(max_row=10)
+            for c in row if c.value
+        ]
+        assert any(
+            v.startswith("Todas as perguntas não abertas foram obrigatórias.")
+            for v in valores
+        )
+
+
+class TestGridMedia:
+    def test_linha_media_apos_distribuicao(self, tmp_path, df_grid):
+        perguntas = [{
+            "num": "P1", "pergunta": "Avalie os itens", "tipo": "GRID",
+            "colunas": list(df_grid.columns), "cols_outros": [],
+            "col_cod": None, "nota": "", "ativo": True,
+        }]
+        saida = tmp_path / "tab_g.xlsx"
+        exportar_excel(df_grid, perguntas, str(saida))
+        ws = load_workbook(str(saida))["Tab"]
+        col_a = [str(c.value) for (c,) in ws.iter_rows(min_col=1, max_col=1)
+                 if c.value]
+        # Uma linha "Média" por item da grade, após a distribuição
+        assert col_a.count("Média") == 2
+        # Atendimento: (1+2+3+4+5+5+4+3)/8 = 3.38
+        for row in ws.iter_rows():
+            if str(row[0].value) == "Média":
+                assert float(row[1].value) == 3.38
+                break
 
 
 class TestNomeDeAba:

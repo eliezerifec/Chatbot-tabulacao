@@ -11,12 +11,13 @@ is_sep=True → linha separadora entre blocos (NPS)
 from __future__ import annotations
 
 import re
+import unicodedata
 
 import numpy as np
 import pandas as pd
 
 from core.leitura import colunas, serie
-from core.perguntas import PAD_OUTRO_VAL
+from core.perguntas import PAD_OUTRO_VAL, limpar_rotulo_opcao
 
 _VAZIOS = ["", "-", "nan"]
 
@@ -24,6 +25,39 @@ _RE_NENHUM = re.compile(r"não tenho|nao tenho|sem condição", re.I)
 _RE_ACIMA = re.compile(r"acima|mais de", re.I)
 _RE_NUM = re.compile(r"[\d.,]+")
 _RE_FAIXA = re.compile(r"R\$|salário|salario|mínimo|minimo", re.I)
+
+# Ordem fixa Sim/Não/Talvez (padrão IFec)
+_ORDEM_SIM_NAO = ["sim", "nao", "talvez"]
+
+
+def _norm_lbl(lbl: str) -> str:
+    s = unicodedata.normalize("NFKD", str(lbl))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return s.strip().casefold()
+
+
+def ordem_fixa(labels: list[str]) -> list[str] | None:
+    """
+    Ordenações fixas do padrão IFec:
+      - Sim/Não/Talvez → sempre nessa ordem;
+      - escala numérica até 5 (ex.: 1–5) → decrescente (5 → 1).
+    Retorna None quando os labels não formam nenhum dos padrões.
+    """
+    if not labels:
+        return None
+
+    norm = [_norm_lbl(l) for l in labels]
+    if set(norm) <= set(_ORDEM_SIM_NAO):
+        por_norm = dict(zip(norm, labels))
+        return [por_norm[n] for n in _ORDEM_SIM_NAO if n in por_norm]
+
+    try:
+        valores = [float(str(l).replace(",", ".")) for l in labels]
+    except (TypeError, ValueError):
+        return None
+    if all(0 <= v <= 5 for v in valores):
+        return [l for _, l in sorted(zip(valores, labels), reverse=True)]
+    return None
 
 
 def auto_ordenar(labels: list[str]) -> list[str]:
@@ -75,6 +109,10 @@ def tabular_ru_rm(df: pd.DataFrame, pergunta: dict) -> pd.DataFrame:
         )
     ]
 
+    # Higiene de rótulos: "(ENCERRE)", "(AGRADEÇA E ENCERRE...)", "Não. Por quê?"
+    df_long[" "] = df_long[" "].map(limpar_rotulo_opcao)
+    df_long = df_long[df_long[" "] != ""]
+
     freq = df_long[" "].value_counts().reset_index()
     freq.columns = [" ", "Total"]
     freq["is_sub"] = False
@@ -119,7 +157,7 @@ def tabular_ru_rm(df: pd.DataFrame, pergunta: dict) -> pd.DataFrame:
         if str(o).strip() and str(o).strip().lower() != "outro"
     ]
     main_lbls = list(freq[" "])
-    ref = ordem_manual if ordem_manual else auto_ordenar(main_lbls)
+    ref = ordem_manual or ordem_fixa(main_lbls) or auto_ordenar(main_lbls)
     if ref != main_lbls:
         ordered = [freq[freq[" "] == lbl] for lbl in ref if lbl in main_lbls]
         remaining = freq[~freq[" "].isin(set(ref))]
@@ -166,9 +204,13 @@ def tabular_aberta(df: pd.DataFrame, pergunta: dict, sep: str = ", ") -> pd.Data
     cols = [c for c in (pergunta.get("cols_cod") or []) if c in df.columns]
     if not cols:
         col_cod = pergunta.get("col_cod")
-        cols = [
-            col_cod if (col_cod and col_cod in df.columns) else pergunta["colunas"][0]
-        ]
+        if col_cod and col_cod in df.columns:
+            cols = [col_cod]
+        else:
+            # Base já processada (categorias na coluna original): usa todos
+            # os subcampos da pergunta
+            cols = [c for c in pergunta["colunas"] if c in df.columns]
+            cols = cols or [pergunta["colunas"][0]]
 
     series = pd.concat([serie(df, c) for c in cols], ignore_index=True)
     s = _limpar_serie(series)
@@ -255,17 +297,22 @@ def tabular_nps(df: pd.DataFrame, pergunta: dict) -> pd.DataFrame:
 def tabular_grid_item(df: pd.DataFrame, col: str) -> pd.DataFrame:
     """
     Tabula um item de pergunta GRID (uma coluna com escala, ex: 1-5 ou
-    Sim/Não). Ordena numericamente quando possível.
+    Sim/Não). Escala numérica em ordem decrescente (5 → 1, padrão IFec);
+    Sim/Não/Talvez em ordem fixa.
     """
     s = _limpar_serie(serie(df, col))
     freq = s.value_counts().reset_index()
     freq.columns = [" ", "Total"]
     try:
         freq[" "] = pd.to_numeric(freq[" "])
-        freq = freq.sort_values(" ").reset_index(drop=True)
+        freq = freq.sort_values(" ", ascending=False).reset_index(drop=True)
         freq[" "] = freq[" "].astype(str)
     except Exception:
-        freq = freq.sort_values(" ").reset_index(drop=True)
+        fixa = ordem_fixa(list(freq[" "]))
+        if fixa:
+            freq = freq.set_index(" ").loc[fixa].reset_index()
+        else:
+            freq = freq.sort_values(" ").reset_index(drop=True)
     freq["is_sub"] = False
     freq["is_sep"] = False
 
@@ -287,6 +334,26 @@ def tabular_grid_item(df: pd.DataFrame, col: str) -> pd.DataFrame:
 
     freq[" "] = freq[" "].apply(lambda v: _to_int_str(v) if v != "Total" else v)
     return freq[[" ", "Total", "%", "is_sub", "is_sep"]]
+
+
+def tabular_grid_media(df: pd.DataFrame, col: str) -> pd.DataFrame:
+    """
+    Tabela de Média de um item de GRID com escala numérica (ex.: 1–5),
+    emitida logo após a distribuição (padrão IFec). Retorna DataFrame
+    vazio quando a escala não é numérica (ex.: Sim/Não).
+    """
+    s = _limpar_serie(serie(df, col))
+    valores = pd.to_numeric(s, errors="coerce").dropna()
+    if len(valores) == 0 or len(valores) / len(s) < 0.5:
+        return pd.DataFrame(columns=[" ", "Total", "%", "is_sub"])
+    media = round(float(valores.mean()), 2)
+    return pd.DataFrame(
+        [
+            ["Média", media, "-", False],
+            ["Total", len(valores), "-", False],
+        ],
+        columns=[" ", "Total", "%", "is_sub"],
+    )
 
 
 def tabular_pergunta(df: pd.DataFrame, pergunta: dict) -> pd.DataFrame:

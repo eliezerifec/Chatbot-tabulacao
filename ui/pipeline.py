@@ -178,6 +178,7 @@ def _etapa2_limpeza():
                 "Descrição": st.column_config.TextColumn(disabled=True, width="large"),
                 "Condição": st.column_config.TextColumn(disabled=True),
                 "Perguntas-alvo": st.column_config.TextColumn(disabled=True),
+                "Ação": st.column_config.TextColumn(disabled=True),
                 "Respondentes na condição": st.column_config.NumberColumn(disabled=True),
                 "Violações (linhas)": st.column_config.NumberColumn(disabled=True),
                 "Células a limpar": st.column_config.NumberColumn(disabled=True),
@@ -196,6 +197,11 @@ def _etapa2_limpeza():
                 "A limpeza fará apenas a parte genérica.")
 
     st.divider()
+    excluir_nq = st.checkbox(
+        "Excluir não-qualificados da base (regras de encerramento removem a "
+        "linha inteira — padrão IFec)",
+        value=True, key="pipe_excluir_nq",
+    )
     rem_vazias = st.checkbox("Remover linhas sem nenhuma pergunta respondida",
                              value=True, key="pipe_rem_vazias")
     rem_dup = st.checkbox("Remover respondentes duplicados (respondent_id)",
@@ -250,6 +256,7 @@ def _etapa2_limpeza():
                     remover_duplicados=rem_dup,
                     col_teste=col_teste if rem_teste else None,
                     ids_excluir=ids_excluir,
+                    excluir_nao_qualificados=excluir_nq,
                 )
             ss("pipe_df_limpo", df_limpo)
             ss("pipe_relatorio", relatorio)
@@ -528,13 +535,25 @@ def _etapa5_final():
     relatorio = sg("pipe_relatorio")
     titulo = sg("pipe_titulo", "Pesquisa IFec RJ")
 
-    if "pipe_df_final" not in st.session_state:
-        with st.spinner("Montando a base final..."):
-            ss("pipe_df_final", montar_base_final(df, coded))
-    df_final = sg("pipe_df_final")
-
     theme.card_abrir()
     theme.titulo_secao("Base final e tabulação")
+
+    convencao = st.radio(
+        "Convenção das colunas codificadas na base final",
+        options=("original", "cod"),
+        format_func=lambda v: (
+            "Categorias na coluna original + verbatim em «Original_coluna» (padrão IFec)"
+            if v == "original"
+            else "Verbatim na coluna original + categorias em «coluna_cod»"
+        ),
+        key="pipe_convencao",
+    )
+    if ("pipe_df_final" not in st.session_state
+            or sg("pipe_convencao_aplicada") != convencao):
+        with st.spinner("Montando a base final..."):
+            ss("pipe_df_final", montar_base_final(df, coded, convencao=convencao))
+            ss("pipe_convencao_aplicada", convencao)
+    df_final = sg("pipe_df_final")
 
     c1, c2, c3 = st.columns(3)
     c1.metric("Respondentes", len(df_final))
@@ -560,7 +579,7 @@ def _etapa5_final():
         key="pipe_aberturas",
     )
     periodo = st.text_input(
-        "Período do campo (aparece no PowerPoint)",
+        "Período do campo (aparece no cabeçalho do Excel e no PowerPoint)",
         value=sg("pipe_periodo", ""),
         placeholder="Ex.: 01/04/2026 a 22/05/2026",
         key="pipe_periodo_input",
@@ -596,9 +615,14 @@ def _etapa5_final():
             perguntas_tab = detectar_perguntas(
                 df_clean, sg("pipe_tipos_sm", {}), sg("pipe_q0_map", {})
             )
-            # Aberturas não devem virar perguntas tabuladas
-            perguntas_tab = [p for p in perguntas_tab
-                             if p["pergunta"] not in aberturas]
+            # Aberturas não devem virar perguntas tabuladas (o título pode
+            # ter sido higienizado — compara também pelas colunas)
+            ab_set = set(aberturas)
+            perguntas_tab = [
+                p for p in perguntas_tab
+                if p["pergunta"] not in ab_set
+                and not (len(p["colunas"]) == 1 and p["colunas"][0] in ab_set)
+            ]
             ss("pipe_n_notas", notas_de_pulo(
                 perguntas_tab, sg("pipe_regras", []) or [],
                 sg("pipe_perguntas", []) or [],
@@ -608,7 +632,8 @@ def _etapa5_final():
             try:
                 exportar_excel(df_clean, perguntas_tab, saida=path_xlsx,
                                titulo=titulo, total_respostas=len(df_clean),
-                               aberturas_cols=aberturas or None)
+                               aberturas_cols=aberturas or None,
+                               periodo=periodo or None)
                 ss("pipe_tab_xlsx", Path(path_xlsx).read_bytes())
             finally:
                 Path(path_xlsx).unlink(missing_ok=True)

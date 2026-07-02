@@ -148,16 +148,26 @@ O manual **não é um slide por pergunta** — é uma narrativa analítica:
 
 ## 10. Defeitos do gerado observados nesta comparação (backlog)
 
-- [ ] Encerramento não remove a linha da base (2.117 vs 227).
-- [ ] Sufixos operacionais não são limpos de títulos/opções.
-- [ ] Escalas sem ordem fixa (1→5 em vez de 5→1; Sim/Não/Talvez instável).
-- [ ] Grade 1–5 sem tabela de média por item.
-- [ ] Número de slide corrompido no PPT ("124", "1210"...) — placeholder
-      do template concatenado com o número novo.
-- [ ] Slide de metodologia herdado do template Carnaval (texto de outro
-      projeto).
-- [ ] Nota de base errada em pergunta aberta com subcampos ("Base: 1").
+- [x] Encerramento não remove a linha da base (2.117 vs 227) —
+      `aplicar_limpeza(excluir_nao_qualificados=True)`; regras de
+      encerramento ganham `excluir_linha` e removem o respondente inteiro.
+- [x] Sufixos operacionais não são limpos de títulos/opções —
+      `limpar_rotulo_pergunta` / `limpar_rotulo_opcao` em `core.perguntas`
+      (inclui "Não. Por quê?" → "Não" e numeração `P1.` sem zero à esquerda).
+- [x] Escalas sem ordem fixa (1→5 em vez de 5→1; Sim/Não/Talvez instável) —
+      `ordem_fixa` em `core.tabela` (escala numérica decrescente,
+      Sim/Não/Talvez fixa).
+- [x] Grade 1–5 sem tabela de média por item — `tabular_grid_media` +
+      linha "Média" após cada distribuição no Excel.
+- [x] Número de slide corrompido no PPT ("124", "1210"...) — `_set_text`
+      agora remove os campos `<a:fld>` do placeholder do template.
+- [x] Slide de metodologia herdado do template Carnaval — cards são
+      esvaziados (ou preenchidos via `gerar_ppt(metodologia_cards=...)`).
+- [x] Nota de base errada em pergunta aberta com subcampos ("Base: 1") —
+      `_base_respondentes` conta quem respondeu qualquer coluna da pergunta.
 - [ ] Categorias da IA mais fragmentadas que o padrão do pesquisador
       (falta passo de consolidação de sinônimos).
-- [ ] Cabeçalho sem "Período do campo".
-- [ ] Convenção `_cod` ≠ convenção `Original_` do padrão manual.
+- [x] Cabeçalho sem "Período do campo" — `exportar_excel(periodo=...)`;
+      rodapé "Todas as perguntas não abertas foram obrigatórias.".
+- [x] Convenção `_cod` ≠ convenção `Original_` do padrão manual —
+      `montar_base_final(convencao="original")` (padrão da tela do pipeline).

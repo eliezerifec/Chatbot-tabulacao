@@ -7,9 +7,53 @@ from core.perguntas import (
     detectar_perguntas,
     detectar_tipo,
     eh_coluna_outro,
+    limpar_rotulo_opcao,
+    limpar_rotulo_pergunta,
     nota_padrao,
     prefixo_pergunta,
 )
+
+
+class TestHigieneRotulos:
+    def test_titulo_remove_sufixos_operacionais(self):
+        casos = {
+            "Qual sua escola? (RESPOSTA ÚNICA)": "Qual sua escola?",
+            "Quais cursos? (RESPOSTA MÚLTIPLA - ESTIMULADA)": "Quais cursos?",
+            "Por quê? (RESPOSTA ABERTA)": "Por quê?",
+            "Cite escolas (ESPONTÂNEA)": "Cite escolas",
+            "Avalie os itens (MOSTRAR O TABLET) a seguir":
+                "Avalie os itens a seguir",
+            "Cite motivos (ATÉ TRÊS RESPOSTAS – ESPONTÂNEA)": "Cite motivos",
+        }
+        for bruto, limpo in casos.items():
+            assert limpar_rotulo_pergunta(bruto) == limpo
+
+    def test_titulo_sem_sufixo_intacto(self):
+        assert limpar_rotulo_pergunta("Renda (mensal)") == "Renda (mensal)"
+
+    def test_opcao_remove_encerre(self):
+        assert (
+            limpar_rotulo_opcao(
+                "Pública (do governo) (AGRADEÇA E ENCERRE A PESQUISA)")
+            == "Pública (do governo)"
+        )
+        assert (
+            limpar_rotulo_opcao(
+                "Acho que não prepara adequadamente para o vestibular (ENCERRE)")
+            == "Acho que não prepara adequadamente para o vestibular"
+        )
+
+    def test_opcao_follow_up_volta_a_opcao_mae(self):
+        assert limpar_rotulo_opcao("Não. Por quê?") == "Não"
+        assert limpar_rotulo_opcao("Sim") == "Sim"
+
+    def test_detectar_perguntas_limpa_titulo(self):
+        col = "Você estuda em escola particular? (RESPOSTA ÚNICA)"
+        df = pd.DataFrame({col: ["Sim", "Não", "Sim"]})
+        perguntas = detectar_perguntas(df, {col: "RU"}, {col: col})
+        assert perguntas[0]["pergunta"] == "Você estuda em escola particular?"
+        # As colunas continuam com o nome bruto da base
+        assert perguntas[0]["colunas"] == [col]
 
 
 class TestPrefixoPergunta:
@@ -90,8 +134,9 @@ class TestDetectarTipo:
 
 class TestDetectarPerguntas:
     def test_numero_e_ordem(self, perguntas_sm):
+        # Numeração sem zero à esquerda (padrão IFec): P1, P2, ...
         nums = [p["num"] for p in perguntas_sm]
-        assert nums == ["P01", "P02", "P03", "P04", "P05"]
+        assert nums == ["P1", "P2", "P3", "P4", "P5"]
 
     def test_tipos_detectados(self, perguntas_sm):
         tipos = {p["pergunta"]: p["tipo"] for p in perguntas_sm}
