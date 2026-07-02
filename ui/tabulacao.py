@@ -188,6 +188,7 @@ def render_tabulador() -> None:
                         df_tab, ativas, titulo,
                         aberturas_cols=ab_sel or None,
                         filtro_cols=filtro_cols_sel or None,
+                        periodo=periodo or None,
                     )
                 except Exception as exc:
                     st.error(f"Erro ao gerar Excel: {exc}")

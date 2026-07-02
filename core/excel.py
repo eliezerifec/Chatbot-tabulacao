@@ -20,7 +20,12 @@ import pandas as pd
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
-from core.tabela import preparar_aberturas, tabular_grid_item, tabular_pergunta
+from core.tabela import (
+    preparar_aberturas,
+    tabular_grid_item,
+    tabular_grid_media,
+    tabular_pergunta,
+)
 
 # ── Paleta IFec ───────────────────────────────────────────────────────────────
 COR_TITULO = "984806"
@@ -37,7 +42,7 @@ METODOLOGIA_PADRAO = (
     "aplicado de forma presencial."
 )
 RODAPE_PADRAO = (
-    'Todas as perguntas foram obrigatórias. Nas perguntas com múltiplas respostas, '
+    'Todas as perguntas não abertas foram obrigatórias. Nas perguntas com múltiplas respostas, '
     'os respondentes podem apontar mais de uma opção, por isso a soma das frequências '
     'passa de 100%. Nas perguntas com campo aberto na opção "Outro", as frequências '
     'apresentadas são das respostas válidas categorizadas. Os respondentes também podem '
@@ -69,11 +74,15 @@ def _num(v):
 
 def _grid_item_label(pergunta: dict, col: str) -> str:
     """Nome do item GRID (sufixo após o prefixo da pergunta)."""
+    from core.perguntas import limpar_rotulo_pergunta
+
     pref = pergunta.get("pergunta", "")
-    if col.startswith(pref):
-        label = col[len(pref):].lstrip("?").strip()
-    else:
-        label = col
+    col_limpa = limpar_rotulo_pergunta(col)
+    label = col
+    for candidato in (col, col_limpa):
+        if candidato.startswith(pref):
+            label = candidato[len(pref):].lstrip("?").strip()
+            break
     return label or col
 
 
@@ -100,6 +109,7 @@ def exportar_excel(
     aberturas_cols: list[str] | None = None,
     filtro_col: str | None = None,
     filtro_cols: list[str] | None = None,
+    periodo: str | None = None,
 ) -> str:
     if total_respostas is None:
         total_respostas = len(df)
@@ -112,7 +122,8 @@ def exportar_excel(
     wb.remove(wb.active)
 
     ws_tab = wb.create_sheet("Tab")
-    _escrever_sheet(ws_tab, df, perguntas, ab_list, total_respostas, titulo, met, rod)
+    _escrever_sheet(ws_tab, df, perguntas, ab_list, total_respostas, titulo, met, rod,
+                    periodo=periodo)
 
     # Abas de filtro — suporta filtro_col (legado) e filtro_cols (novo)
     _filtro_cols: list[str] = []
@@ -131,7 +142,8 @@ def exportar_excel(
             usados.add(nome)
             ws_f = wb.create_sheet(nome)
             ab_f = preparar_aberturas(df_f, aberturas_cols or [])
-            _escrever_sheet(ws_f, df_f, perguntas, ab_f, len(df_f), titulo, met, rod)
+            _escrever_sheet(ws_f, df_f, perguntas, ab_f, len(df_f), titulo, met, rod,
+                            periodo=periodo)
 
     # Aba Base — dados brutos
     ws_base = wb.create_sheet("Base")
@@ -157,6 +169,7 @@ def _escrever_sheet(
     titulo: str,
     metodologia: str,
     rodape: str,
+    periodo: str | None = None,
 ) -> None:
     """Preenche uma aba do workbook: cabeçalho + tabela de cada pergunta."""
     n_ab = len(ab_ws)
@@ -265,7 +278,10 @@ def _escrever_sheet(
     ws.row_dimensions[row].height = 22.5
     row += 1
 
-    c = ws.cell(row=row, column=1, value=f"Total de respostas obtidas: {total_ws}")
+    linha_total = f"Total de respostas obtidas: {total_ws}"
+    if periodo:
+        linha_total = f"Período do campo: {periodo} - {linha_total}"
+    c = ws.cell(row=row, column=1, value=linha_total)
     c.font = _fonte(bold=True, size=12, color=COR_DATA)
     ws.row_dimensions[row].height = 15.75
     row += 1
@@ -315,6 +331,13 @@ def _escrever_sheet(
                         is_sub=bool(dr.get("is_sub", False)),
                         is_tot=lbl.strip().lower() == "total",
                     )
+                    row += 1
+
+                # Escala numérica (1–5): tabela de Média logo após a distribuição
+                tabs_media = [tabular_grid_media(df_a, col) for _, df_a in ab_ws]
+                if not tabs_media[0].empty:
+                    lookups_m = [_lookup(t) for t in tabs_media]
+                    _write_data_row(row, "Média", tipo, lookups_m, is_tot=True)
                     row += 1
         else:
             tabs = _tabelas_aberturas(p)

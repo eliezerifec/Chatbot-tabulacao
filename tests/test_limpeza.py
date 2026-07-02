@@ -83,13 +83,29 @@ class TestValidarRegras:
         }], perguntas_limpeza)
         assert regras[0]["perguntas_alvo"] == ["P02"]
 
-    def test_encerramento_na_ultima_descartado(self, perguntas_limpeza):
+    def test_encerramento_marca_excluir_linha(self, perguntas_limpeza):
+        regras = validar_regras([{
+            "tipo": "encerramento",
+            "se_pergunta": "P01", "se_valores": ["Não"],
+            "perguntas_alvo": [],
+        }, {
+            "tipo": "pulo",
+            "se_pergunta": "P01", "se_valores": ["Não"],
+            "perguntas_alvo": ["P02"],
+        }], perguntas_limpeza)
+        assert regras[0]["excluir_linha"] is True
+        assert regras[1]["excluir_linha"] is False
+
+    def test_encerramento_na_ultima_mantido(self, perguntas_limpeza):
+        # Mesmo sem perguntas seguintes, o encerramento exclui a linha
         regras = validar_regras([{
             "tipo": "encerramento",
             "se_pergunta": "P02", "se_valores": ["1"],
             "perguntas_alvo": [],
         }], perguntas_limpeza)
-        assert regras == []
+        assert len(regras) == 1
+        assert regras[0]["excluir_linha"] is True
+        assert regras[0]["perguntas_alvo"] == []
 
 
 class TestAvaliarRegras:
@@ -117,7 +133,63 @@ class TestAvaliarRegras:
         assert aval.iloc[0]["Violações (linhas)"] == 1
 
 
+@pytest.fixture
+def regra_encerramento():
+    return {
+        "id": "R2", "tipo": "encerramento",
+        "descricao": "Quem não tem filhos não é qualificado",
+        "se_pergunta": "P01", "se_valores": ["Não"],
+        "perguntas_alvo": ["P02"], "excluir_linha": True, "ativa": True,
+    }
+
+
+class TestAvaliarEncerramento:
+    def test_acao_e_linhas_afetadas(self, df_limpeza, perguntas_limpeza,
+                                    regra_encerramento):
+        aval = avaliar_regras(df_limpeza, perguntas_limpeza, [regra_encerramento])
+        linha = aval.iloc[0]
+        assert linha["Ação"] == "excluir linha (não qualificado)"
+        # Toda linha na condição é afetada, respondeu ou não as seguintes
+        assert linha["Violações (linhas)"] == 3
+        assert linha["Células a limpar"] == 0
+
+
 class TestAplicarLimpeza:
+    def test_encerramento_remove_linha(self, df_limpeza, perguntas_limpeza,
+                                       regra_encerramento):
+        df_limpo, relatorio, resumo = aplicar_limpeza(
+            df_limpeza, perguntas_limpeza, [regra_encerramento],
+            remover_sem_resposta=False, remover_duplicados=False,
+        )
+        # ids 2, 4 e 4(dup) responderam "Não" → linhas removidas da base
+        assert resumo["linhas_encerramento_removidas"] == 3
+        assert "2" not in list(df_limpo["respondent_id"])
+        assert "4" not in list(df_limpo["respondent_id"])
+        assert len(df_limpo) == 3
+        acao = "linha removida (não qualificado — encerramento)"
+        assert (relatorio["acao"] == acao).sum() == 3
+
+    def test_encerramento_opcional_vira_pulo(self, df_limpeza, perguntas_limpeza,
+                                             regra_encerramento):
+        df_limpo, _, resumo = aplicar_limpeza(
+            df_limpeza, perguntas_limpeza, [regra_encerramento],
+            remover_sem_resposta=False, remover_duplicados=False,
+            excluir_nao_qualificados=False,
+        )
+        # Com a opção desligada, só limpa as células (comportamento antigo)
+        assert resumo["linhas_encerramento_removidas"] == 0
+        assert len(df_limpo) == 6
+        assert resumo["celulas_limpas"] == 1
+
+    def test_total_e_base_qualificada(self, df_limpeza, perguntas_limpeza,
+                                      regra_encerramento):
+        # "Total de respostas obtidas" = base qualificada final
+        df_limpo, _, resumo = aplicar_limpeza(
+            df_limpeza, perguntas_limpeza, [regra_encerramento],
+        )
+        assert resumo["linhas_depois"] == len(df_limpo)
+        assert (df_limpo["Tem filhos?"] == "Não").sum() == 0
+
     def test_regra_de_pulo_limpa_celulas(self, df_limpeza, perguntas_limpeza, regra_pulo):
         df_limpo, relatorio, resumo = aplicar_limpeza(
             df_limpeza, perguntas_limpeza, [regra_pulo],

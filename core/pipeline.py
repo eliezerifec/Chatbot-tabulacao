@@ -105,17 +105,35 @@ def freq_categorias(coded: dict[str, pd.Series], cols: list[str]) -> pd.Series:
     return tokens.value_counts()
 
 
-def montar_base_final(df: pd.DataFrame, coded: dict[str, pd.Series]) -> pd.DataFrame:
-    """Insere cada coluna codificada imediatamente após a coluna original."""
+def montar_base_final(
+    df: pd.DataFrame,
+    coded: dict[str, pd.Series],
+    convencao: str = "cod",
+) -> pd.DataFrame:
+    """
+    Monta a base final com as categorias codificadas, em uma de duas
+    convenções de colunas:
+
+      "cod"      — verbatim permanece na coluna original e as categorias
+                   entram em "<coluna>_cod" logo após (convenção histórica);
+      "original" — as categorias entram NA COLUNA ORIGINAL e o verbatim é
+                   preservado em "Original_<coluna>" ao lado (padrão manual
+                   IFec, base de imputações).
+    """
     df_final = df.copy()
     for col, s in coded.items():
         if col not in df_final.columns:
             continue
-        nome_cod = f"{col}_cod"
-        df_final[nome_cod] = s.reindex(df_final.index)
+        if convencao == "original":
+            nome_novo = f"Original_{col}"
+            df_final[nome_novo] = df_final[col]
+            df_final[col] = s.reindex(df_final.index)
+        else:
+            nome_novo = f"{col}_cod"
+            df_final[nome_novo] = s.reindex(df_final.index)
         cols = list(df_final.columns)
-        cols.remove(nome_cod)
-        cols.insert(cols.index(col) + 1, nome_cod)
+        cols.remove(nome_novo)
+        cols.insert(cols.index(col) + 1, nome_novo)
         df_final = df_final[cols]
     return df_final
 

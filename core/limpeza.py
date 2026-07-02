@@ -84,28 +84,29 @@ def montar_resumo_perguntas(df: pd.DataFrame, perguntas: list[dict]) -> str:
 
 PROMPT_SISTEMA_REGRAS = """Você é um especialista em crítica e limpeza de bases de pesquisa quantitativa.
 Sua tarefa é ler o texto de um questionário e extrair a LÓGICA DE PULOS, mapeando-a
-para as perguntas reais da base de dados (P01, P02...).
+para as perguntas reais da base de dados (P1, P2...).
 
 Um "pulo" acontece quando a resposta a uma pergunta determina que o respondente NÃO
 deve responder outra(s) pergunta(s). Exemplos no questionário:
   - "Se NÃO, pule para a P10"
   - "(SOMENTE PARA QUEM RESPONDEU SIM NA P3)"
-  - "AGRADEÇA E ENCERRE A PESQUISA" (encerramento: todas as perguntas seguintes ficam vazias)
+  - "AGRADEÇA E ENCERRE A PESQUISA" / "(ENCERRE)" (encerramento de triagem: o
+    respondente NÃO é qualificado e sai da base inteira)
 
 Responda SOMENTE com JSON válido, sem comentários, no formato:
 {
   "regras": [
     {
       "tipo": "pulo",
-      "descricao": "Quem respondeu 'Não' na P03 não responde P04 e P05",
-      "se_pergunta": "P03",
+      "descricao": "Quem respondeu 'Não' na P3 não responde P4 e P5",
+      "se_pergunta": "P3",
       "se_valores": ["Não"],
-      "perguntas_alvo": ["P04", "P05"]
+      "perguntas_alvo": ["P4", "P5"]
     },
     {
       "tipo": "encerramento",
-      "descricao": "Quem respondeu 'Não' na P01 encerra a pesquisa",
-      "se_pergunta": "P01",
+      "descricao": "Quem respondeu 'Não' na P1 encerra a pesquisa",
+      "se_pergunta": "P1",
       "se_valores": ["Não (AGRADEÇA E ENCERRE A PESQUISA)"],
       "perguntas_alvo": []
     }
@@ -113,7 +114,7 @@ Responda SOMENTE com JSON válido, sem comentários, no formato:
 }
 
 REGRAS OBRIGATÓRIAS:
-1. Use SOMENTE os códigos P01, P02... da lista de perguntas da base fornecida.
+1. Use SOMENTE os códigos P1, P2... da lista de perguntas da base fornecida.
 2. Em "se_valores", use EXATAMENTE os textos dos "Valores observados" da base
    (não os textos do questionário, que podem ter grafia diferente).
 3. Para "encerramento", deixe "perguntas_alvo" vazio — o sistema preenche com
@@ -178,6 +179,8 @@ def validar_regras(regras: list[dict], perguntas: list[dict]) -> list[dict]:
       - descarta regras com pergunta condicional inexistente ou sem valores;
       - filtra alvos inexistentes (e o próprio se_pergunta);
       - expande encerramento para todas as perguntas seguintes;
+      - encerramento ganha 'excluir_linha' = True (respondente não qualificado
+        sai da base inteira, padrão IFec);
       - adiciona id sequencial e flag 'ativa'.
     """
     nums = [p["num"] for p in perguntas]
@@ -195,7 +198,7 @@ def validar_regras(regras: list[dict], perguntas: list[dict]) -> list[dict]:
         if tipo == "encerramento":
             idx = nums.index(se_p)
             alvo = nums[idx + 1:]
-        if not alvo:
+        elif not alvo:
             continue
 
         validas.append({
@@ -205,6 +208,7 @@ def validar_regras(regras: list[dict], perguntas: list[dict]) -> list[dict]:
             "se_pergunta": se_p,
             "se_valores": valores,
             "perguntas_alvo": alvo,
+            "excluir_linha": bool(r.get("excluir_linha", tipo == "encerramento")),
             "ativa": True,
         })
     return validas
@@ -272,12 +276,18 @@ def _mascara_respondida(df: pd.DataFrame, cols: list[str]) -> pd.Series:
     return mascara
 
 
+def regra_exclui_linha(regra: dict) -> bool:
+    """Regra que remove o respondente da base (encerramento de triagem)."""
+    return bool(regra.get("excluir_linha", regra.get("tipo") == "encerramento"))
+
+
 def avaliar_regras(
     df: pd.DataFrame, perguntas: list[dict], regras: list[dict]
 ) -> pd.DataFrame:
     """
     Para o checkpoint humano: quantas violações cada regra encontra.
     Violação = respondente que satisfaz a condição mas respondeu pergunta-alvo.
+    Para regras que excluem a linha, toda linha na condição é afetada.
     """
     linhas = []
     for r in regras:
@@ -285,6 +295,7 @@ def avaliar_regras(
         if p_cond is None:
             continue
         cond = _mascara_condicao(df, p_cond, r["se_valores"])
+        exclui = regra_exclui_linha(r)
 
         cols_alvo: list[str] = []
         for num in r["perguntas_alvo"]:
@@ -292,9 +303,9 @@ def avaliar_regras(
             if p_alvo:
                 cols_alvo += _cols_da_pergunta(p_alvo, df)
 
-        violacao = cond & _mascara_respondida(df, cols_alvo)
+        violacao = cond if exclui else (cond & _mascara_respondida(df, cols_alvo))
         n_celulas = 0
-        if violacao.any():
+        if not exclui and violacao.any():
             for c in dict.fromkeys(cols_alvo):
                 n_celulas += int((_mascara_preenchida(df, c) & violacao).sum())
 
@@ -304,6 +315,7 @@ def avaliar_regras(
             "Descrição": r["descricao"],
             "Condição": f'{r["se_pergunta"]} = {" | ".join(r["se_valores"])}',
             "Perguntas-alvo": ", ".join(r["perguntas_alvo"]),
+            "Ação": "excluir linha (não qualificado)" if exclui else "limpar células",
             "Respondentes na condição": int(cond.sum()),
             "Violações (linhas)": int(violacao.sum()),
             "Células a limpar": n_celulas,
@@ -320,12 +332,16 @@ def aplicar_limpeza(
     col_id: str = "respondent_id",
     col_teste: str | None = None,
     ids_excluir: list[str] | None = None,
+    excluir_nao_qualificados: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     """
     Aplica as regras ativas e a limpeza genérica.
 
     col_teste   — coluna do pesquisador: remove linhas vazias ou "TESTE".
     ids_excluir — respondent_ids a remover manualmente.
+    excluir_nao_qualificados — regras de encerramento (triagem) removem a
+        LINHA do respondente da base (padrão IFec). Com False, apenas limpam
+        as células das perguntas seguintes, como uma regra de pulo.
 
     Retorna (df_limpo, relatorio, resumo):
       relatorio — uma linha por ação: [respondente, acao, regra, detalhe]
@@ -376,11 +392,35 @@ def aplicar_limpeza(
         df_limpo = df_limpo[~excluir]
         ids = ids[~excluir]
 
+    # ── Encerramento de triagem: não qualificado sai da base inteira ────────
+    linhas_encerramento = 0
+    if excluir_nao_qualificados:
+        for r in regras:
+            if not r.get("ativa", True) or not regra_exclui_linha(r):
+                continue
+            p_cond = _pergunta_por_num(perguntas, r["se_pergunta"])
+            if p_cond is None:
+                continue
+            cond = _mascara_condicao(df_limpo, p_cond, r["se_valores"])
+            linhas_encerramento += int(cond.sum())
+            for idx in df_limpo.index[cond]:
+                acoes.append({
+                    "respondente": ids.at[idx],
+                    "acao": "linha removida (não qualificado — encerramento)",
+                    "regra": f'{r["id"]} — {r["descricao"]}',
+                    "detalhe": f'{r["se_pergunta"]} = '
+                    + " | ".join(v[:60] for v in r["se_valores"]),
+                })
+            df_limpo = df_limpo[~cond]
+            ids = ids[~cond]
+
     # ── Regras de pulo: apaga respostas que deviam ser puladas ──────────────
     celulas_limpas = 0
     for r in regras:
         if not r.get("ativa", True):
             continue
+        if excluir_nao_qualificados and regra_exclui_linha(r):
+            continue  # já tratada acima
         p_cond = _pergunta_por_num(perguntas, r["se_pergunta"])
         if p_cond is None:
             continue
@@ -455,5 +495,6 @@ def aplicar_limpeza(
         "linhas_duplicadas_removidas": linhas_duplicadas,
         "linhas_teste_removidas": linhas_teste,
         "linhas_excluidas_manual": linhas_manuais,
+        "linhas_encerramento_removidas": linhas_encerramento,
     }
     return df_limpo, relatorio, resumo

@@ -136,8 +136,11 @@ def _set_text(shape, texto: str, size_pt: float | None = None,
         p = tf.paragraphs[-1]._p
         p.getparent().remove(p)
     para = tf.paragraphs[0]
-    for r in para.runs:
-        r._r.getparent().remove(r._r)
+    # Remove runs E campos (<a:fld>, ex.: número de slide do template) —
+    # um fld remanescente concatenava com o número novo ("12" + "4" = "124").
+    for el in list(para._p):
+        if not el.tag.endswith("}pPr"):
+            para._p.remove(el)
     run = para.add_run()
     run.text = texto
     if size_pt:
@@ -336,6 +339,64 @@ def _painel_outros(slide, tabela, l, t, w, h):
 # GERADOR PRINCIPAL
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Cabeçalhos dos cards do slide de metodologia do template
+_CARDS_METODOLOGIA = {"COMO": "como", "QUANDO": "quando",
+                      "QUEM E ONDE": "quem", "QUANTO": "quanto"}
+
+
+def _sanitizar_metodologia(slide, cards: dict[str, str] | None) -> None:
+    """
+    O slide de metodologia do template traz textos de outro projeto
+    (Carnaval). Substitui o conteúdo de cada card pelo texto informado em
+    `cards` ({"como": ..., "quando": ..., "quem": ..., "quanto": ...}) ou
+    esvazia o campo para preenchimento manual — nunca herda o texto antigo.
+    """
+    headers: list[tuple] = []      # (key, left, top)
+    conteudos: list = []
+    for sh in slide.shapes:
+        if not hasattr(sh, "text_frame"):
+            continue
+        txt = sh.text_frame.text.strip()
+        if not txt or "Número de Slide" in sh.name or txt == "Feito":
+            continue
+        key = _CARDS_METODOLOGIA.get(txt.upper())
+        if key:
+            headers.append((key, sh.left or 0, sh.top or 0))
+        else:
+            conteudos.append(sh)
+
+    for sh in conteudos:
+        key = None
+        if headers:
+            l, t = sh.left or 0, sh.top or 0
+            key = min(headers, key=lambda h: (h[1] - l) ** 2 + (h[2] - t) ** 2)[0]
+        _set_text(sh, (cards or {}).get(key or "", ""))
+
+
+def _base_respondentes(df, pergunta: dict) -> int:
+    """
+    Base da pergunta = respondentes com alguma resposta em qualquer coluna
+    dela (fechadas, "Outro" e codificadas). Corrige a nota "Base: 1" em
+    perguntas abertas com subcampos.
+    """
+    cols = list(pergunta.get("colunas", [])) + list(pergunta.get("cols_outros", []))
+    cols += list(pergunta.get("cols_cod") or [])
+    if pergunta.get("col_cod"):
+        cols.append(pergunta["col_cod"])
+    cols = [c for c in dict.fromkeys(cols) if c in df.columns]
+    if not cols:
+        return 0
+    respondida = pd.Series(False, index=df.index)
+    for c in cols:
+        s = df[c]
+        if isinstance(s, pd.DataFrame):
+            s = s.iloc[:, 0]
+        respondida = respondida | (
+            s.notna() & ~s.astype(str).str.strip().isin(["", "-", "nan"])
+        )
+    return int(respondida.sum())
+
+
 def separar_secoes(perguntas: list[dict]) -> dict[str, list[str]]:
     """Separa perguntas em Resultados / Perfil dos Entrevistados."""
     ativas = [p for p in perguntas if p.get("ativo", True) and p["tipo"] != "IGNORAR"]
@@ -373,9 +434,14 @@ def gerar_ppt(df, perguntas: list[dict], saida: str,
               subtitulo: str = "",
               periodo: str = "",
               secoes: dict | None = None,
-              template_path: str | None = None) -> str:
+              template_path: str | None = None,
+              metodologia_cards: dict[str, str] | None = None) -> str:
     """
     Gera o PPT no padrão Sesc/IFec, usando o template quando disponível.
+
+    metodologia_cards — textos dos cards do slide de metodologia
+        ({"como": ..., "quando": ..., "quem": ..., "quanto": ...}); sem
+        eles os campos ficam vazios (nunca herdam o texto do template).
     """
     tmpl_path = template_path or encontrar_template()
     if not tmpl_path:
@@ -428,6 +494,7 @@ def gerar_ppt(df, perguntas: list[dict], saida: str,
 
         if i_sec == 1:
             slide = _clonar_slide(prs_dest, prs_tmpl.slides[IDX_METODOLOGIA])
+            _sanitizar_metodologia(slide, metodologia_cards)
             for sh in slide.shapes:
                 if "Número de Slide" in sh.name:
                     _set_text(sh, str(num))
@@ -457,9 +524,12 @@ def gerar_ppt(df, perguntas: list[dict], saida: str,
                 elif "Número de Slide" in sh.name:
                     _set_text(sh, str(num))
                 elif sh.name == "CaixaDeTexto 52" and hasattr(sh, "text_frame"):
-                    total_row = tabela[tabela[" "].astype(str)
-                                       .str.lower().str.strip() == "total"]
-                    base_n = int(total_row["Total"].iloc[0]) if not total_row.empty else "?"
+                    base_n = _base_respondentes(df, p)
+                    if not base_n:
+                        total_row = tabela[tabela[" "].astype(str)
+                                           .str.lower().str.strip() == "total"]
+                        base_n = (int(total_row["Total"].iloc[0])
+                                  if not total_row.empty else "?")
                     tipo_txt = {"RU": "Estimulada — RU", "RM": "Estimulada — RM",
                                 "ABERTA": "Espontânea — RA"}.get(p["tipo"], "")
                     nota = f"{p['num']}. {p['pergunta'][:80]}  ({tipo_txt} — Base: {base_n})"

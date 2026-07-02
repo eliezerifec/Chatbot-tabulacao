@@ -68,7 +68,8 @@ def para_excel(sheets: dict[str, pd.DataFrame]) -> bytes:
 
 def gerar_excel_tabulacao(df: pd.DataFrame, perguntas: list[dict], titulo: str,
                           aberturas_cols: list[str] | None = None,
-                          filtro_cols: list[str] | None = None) -> bytes:
+                          filtro_cols: list[str] | None = None,
+                          periodo: str | None = None) -> bytes:
     from core.excel import exportar_excel
 
     with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
@@ -81,6 +82,7 @@ def gerar_excel_tabulacao(df: pd.DataFrame, perguntas: list[dict], titulo: str,
             total_respostas=len(df_clean),
             aberturas_cols=aberturas_cols or None,
             filtro_cols=filtro_cols or None,
+            periodo=periodo or None,
         )
         return Path(path).read_bytes()
     finally:
