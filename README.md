@@ -34,6 +34,31 @@ base codificada.
 Tabulação direta de uma base (sem codificar): detecta perguntas RU/RM/Grid/
 Aberta/Média/NPS e gera Excel + PowerPoint.
 
+### Base de conhecimento
+Envie planilhas de codificações já validadas — aceita tanto o formato próprio
+do dicionário histórico quanto a saída direta da tela Codificador (uma aba
+por pergunta, sem precisar reformatar; veja `core/conhecimento.py`). Elas
+viram uma base de conhecimento (vector store da OpenAI) consultada
+automaticamente pelo Codificador via `file_search` em toda codificação
+futura, para manter o padrão entre pesquisas. Diferente do few-shot manual, o
+tamanho do prompt não cresce conforme a base cresce — a OpenAI busca e
+injeta só os trechos relevantes.
+
+Para não precisar subir os arquivos toda vez: coloque as planilhas em
+`dados/base_conhecimento/` (ou aponte `CONHECIMENTO_PASTA` para uma pasta já
+existente, ex.: de rede) — a pasta é sincronizada automaticamente na primeira
+codificação de cada sessão do app, e também pode ser sincronizada na hora
+pelo botão da tela "Base de conhecimento".
+
+O `file_search` só busca exemplos parecidos com a pergunta atual — bom para
+manter consistência quando o mesmo tema se repete entre pesquisas, mas não
+ensina o padrão geral para uma pergunta de assunto novo. Para isso, a tela
+"Base de conhecimento" também tem um botão "Gerar/atualizar resumo com IA":
+analisa uma amostra da pasta e escreve um resumo curto (granularidade das
+categorias, consolidação de sinônimos, nomenclatura), editável manualmente,
+que passa a entrar em toda codificação com custo fixo e pequeno — sem reler
+a base inteira a cada chamada.
+
 ## Arquitetura
 
 ```
@@ -51,10 +76,11 @@ core/                 Lógica de negócio pura (sem Streamlit, 100% testável)
   excel.py            Exportação Excel formatada
   ppt.py              PowerPoint no template Sesc/IFec
   limpeza.py          Regras de pulo (IA) + motor de limpeza
-  codificacao.py      CodificadorIA (2 agentes OpenAI)
+  codificacao.py      CodificadorIA (2 agentes OpenAI, Responses API)
   pipeline.py         Lógica do pipeline (merge, dedupe, notas)
   aprendizado.py      Banco de aprendizado (Supabase + SQLite)
-  biblioteca.py       Biblioteca histórica de codificação (Excel)
+  conhecimento.py     Base de conhecimento (vector store OpenAI, file_search)
+  biblioteca.py       Biblioteca histórica de codificação (Excel, legado)
 tests/                Suite pytest (174 testes; OpenAI mockado)
 ```
 
@@ -70,6 +96,13 @@ shims finos que reexportam a API de `core/` — o app legado em Tkinter
   (Importar os módulos **não** exige a chave; ela só é validada ao chamar a IA.)
 - `TEMPLATE_PPT_PATH` — opcional, caminho de um template .pptx alternativo.
 - `SUPABASE_URL` / `SUPABASE_KEY` — opcionais, banco de aprendizado coletivo.
+- `CONHECIMENTO_VECTOR_STORE_ID` — opcional, fixa o vector store da base de
+  conhecimento. Sem essa variável, o app procura por nome
+  ("IFec - Biblioteca de Codificacao") e cria automaticamente se não existir.
+- `CONHECIMENTO_PASTA` — opcional, pasta sincronizada automaticamente com a
+  base de conhecimento. Padrão: `dados/base_conhecimento/` (já ignorada pelo
+  git). Use para apontar direto para uma pasta de rede já existente com os
+  arquivos de codificação, sem precisar copiá-los para dentro do projeto.
 
 ## Desenvolvimento
 

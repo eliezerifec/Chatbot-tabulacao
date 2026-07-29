@@ -35,14 +35,113 @@ class TestTaxonomias:
 class TestImportSeguro:
     def test_instancia_sem_api_key(self, monkeypatch):
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-        cod = CodificadorIA(banco=object(), biblioteca=object(), api_key=None)
+        cod = CodificadorIA(banco=object(), conhecimento=object(), api_key=None)
         assert cod is not None
 
     def test_get_client_sem_chave_levanta(self, monkeypatch):
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-        cod = CodificadorIA(banco=object(), biblioteca=object())
+        cod = CodificadorIA(banco=object(), conhecimento=object())
         with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
             cod._get_client()
+
+
+class _RespostaFalsa:
+    def __init__(self, texto):
+        self.output_text = texto
+
+
+class _RespostasFalsas:
+    def __init__(self, texto="categoria X"):
+        self.chamadas = []
+        self._texto = texto
+
+    def create(self, **kwargs):
+        self.chamadas.append(kwargs)
+        return _RespostaFalsa(self._texto)
+
+
+class _ClienteFalso:
+    def __init__(self, texto="categoria X"):
+        self.responses = _RespostasFalsas(texto)
+
+
+class _ConhecimentoComFerramenta:
+    def ferramenta(self):
+        return {"type": "file_search", "vector_store_ids": ["vs_123"]}
+
+    def resumo_estilo(self):
+        return ""
+
+
+class _ConhecimentoComResumo:
+    def ferramenta(self):
+        return None
+
+    def resumo_estilo(self):
+        return "Prefira poucas categorias amplas; consolide sinônimos."
+
+
+class TestChamarGpt:
+    """_chamar_gpt usa a Responses API — único ponto que precisa saber da
+    ferramenta de conhecimento; os fluxos que a chamam não mudam."""
+
+    def test_anexa_ferramenta_de_conhecimento(self, codificador_offline, monkeypatch):
+        cliente = _ClienteFalso()
+        monkeypatch.setattr(codificador_offline, "_get_client", lambda: cliente)
+        codificador_offline._conhecimento = _ConhecimentoComFerramenta()
+
+        out = codificador_offline._chamar_gpt("system", "user")
+
+        assert out == "categoria X"
+        chamada = cliente.responses.chamadas[0]
+        assert chamada["tools"] == [{"type": "file_search", "vector_store_ids": ["vs_123"]}]
+        assert "base de conhecimento" in chamada["instructions"].lower()
+
+    def test_sem_ferramenta_quando_conhecimento_indisponivel(self, codificador_offline,
+                                                              monkeypatch):
+        cliente = _ClienteFalso()
+        monkeypatch.setattr(codificador_offline, "_get_client", lambda: cliente)
+
+        codificador_offline._chamar_gpt("system", "user")
+
+        chamada = cliente.responses.chamadas[0]
+        assert chamada["tools"] == []
+        assert chamada["instructions"] == "system"
+
+    def test_omite_temperature_em_modelo_de_raciocinio(self, codificador_offline, monkeypatch):
+        cliente = _ClienteFalso()
+        monkeypatch.setattr(codificador_offline, "_get_client", lambda: cliente)
+
+        codificador_offline._chamar_gpt("system", "user", modelo="o3-mini")
+
+        assert "temperature" not in cliente.responses.chamadas[0]
+
+    def test_inclui_temperature_em_modelo_padrao(self, codificador_offline, monkeypatch):
+        cliente = _ClienteFalso()
+        monkeypatch.setattr(codificador_offline, "_get_client", lambda: cliente)
+
+        codificador_offline._chamar_gpt("system", "user", modelo="gpt-4o")
+
+        assert cliente.responses.chamadas[0]["temperature"] == 0.1
+
+    def test_inclui_resumo_de_estilo_quando_disponivel(self, codificador_offline, monkeypatch):
+        cliente = _ClienteFalso()
+        monkeypatch.setattr(codificador_offline, "_get_client", lambda: cliente)
+        codificador_offline._conhecimento = _ConhecimentoComResumo()
+
+        codificador_offline._chamar_gpt("system", "user")
+
+        instrucoes = cliente.responses.chamadas[0]["instructions"]
+        assert "Padrão de estilo" in instrucoes
+        assert "Prefira poucas categorias amplas" in instrucoes
+
+    def test_sem_resumo_nao_adiciona_bloco_de_estilo(self, codificador_offline, monkeypatch):
+        cliente = _ClienteFalso()
+        monkeypatch.setattr(codificador_offline, "_get_client", lambda: cliente)
+
+        codificador_offline._chamar_gpt("system", "user")
+
+        assert "Padrão de estilo" not in cliente.responses.chamadas[0]["instructions"]
 
 
 class TestParsers:
@@ -107,7 +206,7 @@ class TestFuzzyECache:
         caminho = tmp_path / "cache.json"
         codificador_offline.exportar_cache(str(caminho))
 
-        outro = CodificadorIA(banco=object(), biblioteca=object())
+        outro = CodificadorIA(banco=object(), conhecimento=object())
         outro.importar_cache(str(caminho))
         assert outro._cache["livre::teste"] == "Categoria"
 

@@ -34,6 +34,12 @@ def get_codificador():
     return CodificadorIA()
 
 
+@st.cache_resource(show_spinner=False)
+def get_conhecimento():
+    from core.conhecimento import BaseConhecimento
+    return BaseConhecimento()
+
+
 @st.cache_data(show_spinner=False)
 def ler_arquivo_abas(nome: str, dados: bytes) -> dict[str, pd.DataFrame]:
     """Lê um upload como dict {aba: DataFrame} (CSV vira aba única)."""
