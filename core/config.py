@@ -44,3 +44,27 @@ def caminho_dicionario() -> str:
         "DICIONARIO_CODIFICACAO_PATH",
         str(RAIZ_PROJETO.parent / "Dicionário" / "Dicionario.xlsx"),
     )
+
+
+def pasta_conhecimento() -> Path:
+    """
+    Pasta com planilhas de codificações validadas (.xlsx/.csv) sincronizada
+    automaticamente com a base de conhecimento — coloque os arquivos aqui (ou
+    aponte CONHECIMENTO_PASTA para uma pasta de rede já existente) para que
+    toda pesquisa nova já comece com a base de conhecimento pronta, sem
+    precisar subir os arquivos pela tela a cada vez.
+    """
+    caminho = os.getenv("CONHECIMENTO_PASTA")
+    if caminho:
+        return Path(caminho).expanduser()
+    return RAIZ_PROJETO / "dados" / "base_conhecimento"
+
+
+def caminho_resumo_estilo() -> Path:
+    """
+    Arquivo local com o resumo do padrão de estilo de codificação da equipe
+    (granularidade, consolidação de sinônimos, nomenclatura), gerado sob
+    demanda a partir de pasta_conhecimento(). Entra em toda chamada de
+    codificação com custo pequeno e fixo, sem reler a base inteira.
+    """
+    return RAIZ_PROJETO / "dados" / "resumo_estilo.txt"

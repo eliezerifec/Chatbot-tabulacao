@@ -71,13 +71,22 @@ def df_grid() -> pd.DataFrame:
     })
 
 
+class _ConhecimentoFalso:
+    """Dublê de core.conhecimento.BaseConhecimento — nunca toca rede."""
+
+    def ferramenta(self):
+        return None
+
+    def resumo_estilo(self):
+        return ""
+
+
 @pytest.fixture
 def codificador_offline():
-    """CodificadorIA com banco SQLite em memória e sem biblioteca."""
+    """CodificadorIA com banco SQLite em memória e sem base de conhecimento."""
     from core.aprendizado import BancoAprendizado
-    from core.biblioteca import BibliotecaCodificacao
     from core.codificacao import CodificadorIA
 
     banco = BancoAprendizado(db_path=":memory:", usar_supabase=False)
-    biblioteca = BibliotecaCodificacao(None)
-    return CodificadorIA(banco=banco, biblioteca=biblioteca, api_key="test-key")
+    conhecimento = _ConhecimentoFalso()
+    return CodificadorIA(banco=banco, conhecimento=conhecimento, api_key="test-key")

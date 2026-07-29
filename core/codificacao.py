@@ -7,7 +7,13 @@ core.codificacao — Motor de codificação com IA (fluxo de 2 agentes OpenAI).
 Melhorias sobre a versão original:
   - importar este módulo NUNCA exige OPENAI_API_KEY (cliente é lazy);
   - prompts reescritos (o arquivo antigo estava corrompido por encoding);
-  - banco de aprendizado e biblioteca injetáveis (testáveis sem rede).
+  - banco de aprendizado e base de conhecimento injetáveis (testáveis sem rede).
+
+Todas as chamadas passam por _chamar_gpt, que usa a Responses API da OpenAI.
+Quando há uma base de conhecimento (core.conhecimento.BaseConhecimento) com
+API configurada, a ferramenta file_search é anexada automaticamente — a
+OpenAI busca e injeta só os trechos relevantes, sem crescer o prompt
+conforme a base de conhecimento cresce.
 """
 
 from __future__ import annotations
@@ -17,7 +23,7 @@ import os
 import re
 from difflib import SequenceMatcher
 
-from core.config import api_key_openai, caminho_dicionario
+from core.config import api_key_openai
 
 # ── Modelos por agente ────────────────────────────────────────────────────────
 MODELO_AGENTE1 = os.getenv("MODELO_AGENTE1", "gpt-4o")   # cria as categorias
@@ -172,22 +178,6 @@ def _formatar_few_shot(exemplos: list) -> str:
     return "\n".join(linhas) + "\n"
 
 
-def _formatar_few_shot_biblioteca(exemplos: list) -> str:
-    if not exemplos:
-        return ""
-
-    linhas = [
-        "\nBiblioteca histórica de codificação — use como referência principal "
-        "de estilo e granularidade:"
-    ]
-    for e in exemplos:
-        pergunta = e.get("pergunta_texto", "").strip()
-        if pergunta:
-            linhas.append(f"  [Pergunta] {pergunta}")
-        linhas.append(f'  "{e["resposta"]}"  →  {e["categoria"]}')
-    return "\n".join(linhas) + "\n"
-
-
 class CodificadorIA:
     """Motor de codificação. Sem chave OpenAI só falha ao chamar a API."""
 
@@ -195,14 +185,14 @@ class CodificadorIA:
     # a própria resposta já é a categoria (marcas, definição em 1 palavra).
     TIPOS_NORMALIZACAO = {"reconhecimento_marca", "definicao_palavra"}
 
-    def __init__(self, banco=None, biblioteca=None, api_key: str | None = None):
+    def __init__(self, banco=None, conhecimento=None, api_key: str | None = None):
         self.codigos_base: dict = {}
         self.categorias: list[str] = []
         self._cache: dict[str, str] = {}
         self._client = None
         self._api_key = api_key
         self._banco = banco
-        self._biblioteca = biblioteca
+        self._conhecimento = conhecimento
 
     # ── Dependências lazy ─────────────────────────────────────────────────────
 
@@ -214,11 +204,11 @@ class CodificadorIA:
         return self._banco
 
     @property
-    def biblioteca(self):
-        if self._biblioteca is None:
-            from core.biblioteca import BibliotecaCodificacao
-            self._biblioteca = BibliotecaCodificacao(caminho_dicionario())
-        return self._biblioteca
+    def conhecimento(self):
+        if self._conhecimento is None:
+            from core.conhecimento import BaseConhecimento
+            self._conhecimento = BaseConhecimento(api_key=self._api_key)
+        return self._conhecimento
 
     def _get_client(self):
         if self._client is None:
@@ -235,47 +225,51 @@ class CodificadorIA:
 
     def _chamar_gpt(self, system: str, user: str, max_tokens: int = 2000,
                     modelo: str | None = None) -> str:
-        """Chamada à OpenAI — compatível com modelos GPT e de raciocínio."""
+        """
+        Chamada à OpenAI via Responses API — compatível com modelos GPT e de
+        raciocínio. Anexa a base de conhecimento quando disponível, para
+        todos os fluxos que passam por este método: file_search (busca por
+        casos parecidos com a pergunta atual) + resumo de estilo cacheado
+        (padrão geral de codificação, custo fixo e pequeno — não relê a
+        base a cada chamada).
+        """
         modelo = modelo or MODELO_AGENTE1
         eh_raciocinio = any(modelo.startswith(m) for m in _MODELOS_RACIOCINIO)
 
-        params: dict = {"model": modelo}
-        if eh_raciocinio:
-            params["messages"] = [
-                {"role": "user", "content": f"{system}\n\n{user}"},
-            ]
-            params["max_completion_tokens"] = max_tokens
-        else:
-            params["messages"] = [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ]
-            params["temperature"] = 0.1
-            params["max_tokens"] = max_tokens
-
-        resp = self._get_client().chat.completions.create(**params)
-        return resp.choices[0].message.content.strip()
-
-    # ── Alimentação (few-shot e categorias sugeridas) ────────────────────────
-
-    def _obter_few_shot_completo(self, tipo: str, modo: str,
-                                 pergunta_texto: str = "") -> str:
-        exemplos_banco = self.banco.buscar_exemplos(tipo, n=12)
-        exemplos_biblioteca = []
-        if self.biblioteca and self.biblioteca.ok:
-            exemplos_biblioteca = self.biblioteca.buscar_exemplos(
-                tipo=tipo, modo=modo, pergunta_texto=pergunta_texto, n=15
+        ferramenta = self.conhecimento.ferramenta()
+        tools = [ferramenta] if ferramenta else []
+        if tools:
+            system = (
+                f"{system}\n\nVocê também tem acesso a uma base de conhecimento "
+                "(busca de arquivos) com exemplos reais de como pesquisadores "
+                "humanos já codificaram respostas abertas em pesquisas anteriores. "
+                "Consulte-a para casos parecidos com a pergunta atual e mantenha "
+                "consistência quando o mesmo tema se repetir entre pesquisas."
             )
-        return (_formatar_few_shot(exemplos_banco)
-                + _formatar_few_shot_biblioteca(exemplos_biblioteca))
 
-    def sugerir_categorias_da_biblioteca(self, tipo: str, modo: str,
-                                         pergunta_texto: str = "") -> list[str]:
-        if not self.biblioteca or not self.biblioteca.ok:
-            return []
-        return self.biblioteca.listar_categorias_relacionadas(
-            tipo=tipo, modo=modo, pergunta_texto=pergunta_texto, n=30
-        )
+        resumo_estilo = self.conhecimento.resumo_estilo()
+        if resumo_estilo:
+            system = (
+                f"{system}\n\nPadrão de estilo de codificação da equipe (extraído "
+                "das codificações validadas da base de conhecimento — aplique esta "
+                "MESMA lógica ao criar categorias, mesmo para uma pergunta de "
+                f"assunto diferente destes exemplos):\n{resumo_estilo}"
+            )
+
+        params: dict = {
+            "model": modelo,
+            "instructions": system,
+            "input": user,
+            "max_output_tokens": max_tokens,
+            "tools": tools,
+        }
+        if not eh_raciocinio:
+            params["temperature"] = 0.1
+
+        resp = self._get_client().responses.create(**params)
+        return (resp.output_text or "").strip()
+
+    # ── Alimentação (few-shot) ────────────────────────────────────────────────
 
     def carregar_codigos(self, dados: dict):
         self.codigos_base.update(dados)

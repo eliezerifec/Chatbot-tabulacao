@@ -48,6 +48,7 @@ class TestUIImporta:
 
     def test_modulos_ui(self):
         import ui.codificador
+        import ui.conhecimento
         import ui.pipeline
         import ui.tabulacao
         import ui.theme

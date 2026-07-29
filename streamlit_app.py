@@ -28,6 +28,8 @@ _VIEWS = {
     "codificador": ("Codificador", "Codificação de pesquisas com IA"),
     "tabulador": ("Tabulação automática",
                   "Gera Excel e PowerPoint da base"),
+    "conhecimento": ("Base de conhecimento",
+                     "Envie codificações validadas para a IA usar como referência"),
 }
 
 
@@ -42,6 +44,19 @@ def _botao_nav(label: str, view: str) -> None:
     elif st.button(label, key=f"nav_{view}"):
         st.session_state["active_view"] = view
         st.rerun()
+
+
+def _botao_config(view: str) -> None:
+    """Ícone de engrenagem no rodapé do menu — telas de configuração, fora
+    do fluxo principal de trabalho (Pipeline/Codificador/Tabulação)."""
+    ativo = st.session_state["active_view"] == view
+    with st.container(key="sb_config"):
+        if ativo:
+            st.markdown('<div class="ifec-nav-config-ativo">⚙️</div>',
+                        unsafe_allow_html=True)
+        elif st.button("⚙️", key=f"nav_{view}", help="Base de conhecimento"):
+            st.session_state["active_view"] = view
+            st.rerun()
 
 
 def main() -> None:
@@ -64,7 +79,12 @@ def main() -> None:
 
         st.markdown("<div style='flex:1; min-height: 6rem;'></div>",
                     unsafe_allow_html=True)
-        st.caption("API: configurada" if api_ok else "API: não configurada")
+
+        col_status, col_config = st.columns([4, 1], vertical_alignment="center")
+        with col_status:
+            st.caption("API: configurada" if api_ok else "API: não configurada")
+        with col_config:
+            _botao_config("conhecimento")
 
     view = st.session_state["active_view"]
     titulo, subtitulo = _VIEWS[view]
@@ -76,6 +96,9 @@ def main() -> None:
     elif view == "codificador":
         from ui.codificador import render_codificador
         render_codificador(api_ok=api_ok)
+    elif view == "conhecimento":
+        from ui.conhecimento import render_conhecimento
+        render_conhecimento()
     else:
         from ui.tabulacao import render_tabulador
         render_tabulador()

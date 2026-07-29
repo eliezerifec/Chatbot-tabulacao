@@ -200,6 +200,41 @@ code, .ifec-mono {
     flex: 0 0 auto;
 }
 
+/* Botão de configuração (ícone de engrenagem) no rodapé do menu lateral */
+.st-key-sb_config .stButton button {
+    width: 2.3rem;
+    height: 2.3rem;
+    padding: 0;
+    margin-left: auto;
+    border-radius: 999px;
+    background: transparent;
+    border: 1px solid #dfe5f0;
+    font-size: 1rem;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.st-key-sb_config .stButton button:hover {
+    background: #eef2fb;
+    border-color: #1e3a8a;
+}
+.ifec-nav-config-ativo {
+    width: 2.3rem;
+    height: 2.3rem;
+    margin-left: auto;
+    border-radius: 999px;
+    background: #1e3a8a;
+    border-left: 3px solid #ED9B0F;
+    color: #ffffff;
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
 /* Badge "Pergunta X de Y" */
 .ifec-pill {
     display: flex;
